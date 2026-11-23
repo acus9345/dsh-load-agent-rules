@@ -99,8 +99,8 @@ function visibleState(agent: Agent): { rules: Set<string>; baseline: string | un
   return { rules, baseline }
 }
 
-const baselineDigest = (rules: readonly Rule[]): string =>
-  rules.map(r => `${r.name}:${r.mode}:${r.digest}:${r.globs.join(',')}`).join('|')
+const baselineDigest = (rules: readonly Rule[], maxBaselineBytes: number): string =>
+  `${maxBaselineBytes}|${rules.map(r => `${r.name}:${r.mode}:${r.digest}:${r.globs.join(',')}:${r.description}`).join('|')}`
 
 export function apply(ctx: Context, config: Config): void {
   const cache = new Map<string, { at: number; rules: Rule[] }>()
@@ -131,10 +131,11 @@ export function apply(ctx: Context, config: Config): void {
       return decision
     }
     if (rules.length === 0) return decision
-    const digest = baselineDigest(rules)
+    const cfg = resolveConfig(config)
+    const digest = baselineDigest(rules, cfg.maxBaselineBytes)
     const state = visibleState(agent)
     if (state.baseline === digest) return decision
-    const rendered = renderBaseline(rules, resolveConfig(config).maxBaselineBytes, config.toolName)
+    const rendered = renderBaseline(rules, cfg.maxBaselineBytes, config.toolName)
     if (rendered.text.length === 0) return decision
     const message = createUserMessage({
       content: [{ type: 'text', text: state.baseline === undefined ? rendered.text : `Project rules were updated.\n\n${rendered.text}` }],
@@ -153,7 +154,7 @@ export function apply(ctx: Context, config: Config): void {
     if (raw === undefined) return decision
     const root = rootOf(exec.agent)
     const rel = relative(root, isAbsolute(raw) ? raw : resolve(root, raw)).split(sep).join('/')
-    if (rel.startsWith('../')) return decision
+    if (rel === '' || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) return decision
     let rules: Rule[]
     try {
       rules = rulesFor(root)
@@ -196,8 +197,11 @@ export function apply(ctx: Context, config: Config): void {
       },
       async execute(args, exec) {
         const rules = rulesFor(rootOf(exec.agent))
-        const wanted = args.name.trim().replace(/^\.\//, '')
-        const rule = rules.find(r => r.name === wanted) ?? rules.find(r => r.name.endsWith(`/${wanted}`) || r.name.replace(/\.(mdc|md)$/, '').endsWith(wanted))
+        const wanted = args.name.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+        const rule = rules.find(r => r.name === wanted) ?? rules.find((r) => {
+          const stem = r.name.replace(/\.(mdc|md|txt)$/, '')
+          return r.name.endsWith(`/${wanted}`) || stem === wanted || stem.endsWith(`/${wanted}`)
+        })
         if (rule === undefined) {
           const names = rules.map(r => r.name)
           return { name: wanted, found: false, text: names.length === 0 ? 'This project has no rule files.' : `No rule named "${wanted}". Available rules:\n${names.map(n => `- ${n}`).join('\n')}` }

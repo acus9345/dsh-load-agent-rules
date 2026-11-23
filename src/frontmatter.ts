@@ -15,10 +15,88 @@ export interface ParsedRuleFile {
   body: string
 }
 
+/** Find the closing quote for a quoted token starting at `open`, or `-1` if not a closed quoted token. */
+const findClosingQuote = (raw: string, open: number): number => {
+  const quote = raw[open]!
+  for (let j = open + 1; j < raw.length; j += 1) {
+    const ch = raw[j]!
+    if (quote === '"' && ch === '\\' && j + 1 < raw.length) {
+      j += 1
+      continue
+    }
+    if (ch !== quote) continue
+    if (quote === "'" && raw[j + 1] === "'") {
+      j += 1
+      continue
+    }
+    let next = j + 1
+    while (next < raw.length && (raw[next] === ' ' || raw[next] === '\t')) next += 1
+    if (next === raw.length || raw[next] === ',') return j
+  }
+  return -1
+}
+
 const unquote = (v: string): string => {
   const t = v.trim()
-  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) return t.slice(1, -1)
+  if (t.length >= 2 && (t.startsWith('"') || t.startsWith("'")) && findClosingQuote(t, 0) === t.length - 1) {
+    return t.slice(1, -1)
+  }
   return t
+}
+
+/** Find the closing `]` for a glob character class starting at `open`, or `-1` if unmatched before a separator. */
+const findClosingBracket = (raw: string, open: number): number => {
+  for (let j = open + 1; j < raw.length; j += 1) {
+    const ch = raw[j]!
+    if (ch === ']') return j
+    if (ch === '/' || ch === '[') return -1
+  }
+  return -1
+}
+
+/** Split on commas outside quoted items, `[...]` character classes, and balanced `{...}` brace groups. */
+const splitTopLevel = (raw: string): string[] => {
+  const splits: number[] = []
+  const openBraces: Array<{ commas: number[] }> = []
+  let tokenStart = 0
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!
+    if ((ch === '"' || ch === "'") && openBraces.length === 0 && raw.slice(tokenStart, i).trim() === '') {
+      const close = findClosingQuote(raw, i)
+      if (close !== -1) {
+        i = close
+        continue
+      }
+    }
+    if (ch === '[') {
+      const end = findClosingBracket(raw, i)
+      if (end !== -1) {
+        i = end
+        continue
+      }
+    } else if (ch === '{') {
+      openBraces.push({ commas: [] })
+    } else if (ch === '}' && openBraces.length > 0) {
+      openBraces.pop()
+    } else if (ch === ',') {
+      if (openBraces.length === 0) {
+        splits.push(i)
+        tokenStart = i + 1
+      } else {
+        openBraces[openBraces.length - 1]!.commas.push(i)
+      }
+    }
+  }
+  for (const frame of openBraces) splits.push(...frame.commas)
+  splits.sort((a, b) => a - b)
+  const items: string[] = []
+  let start = 0
+  for (const idx of splits) {
+    items.push(raw.slice(start, idx))
+    start = idx + 1
+  }
+  items.push(raw.slice(start))
+  return items
 }
 
 const scalar = (raw: string): FrontValue => {
@@ -26,7 +104,7 @@ const scalar = (raw: string): FrontValue => {
   if (v === 'true') return true
   if (v === 'false') return false
   if (v.startsWith('[') && v.endsWith(']')) {
-    return v.slice(1, -1).split(',').map(unquote).filter(s => s.length > 0)
+    return splitTopLevel(v.slice(1, -1)).map(unquote).filter(s => s.length > 0)
   }
   return unquote(v)
 }
@@ -37,7 +115,7 @@ const scalar = (raw: string): FrontValue => {
  * @returns front matter fields and the remaining body.
  */
 export function parseFrontmatter(text: string): ParsedRuleFile {
-  const source = text.replace(/^﻿/, '')
+  const source = text.replace(/^\uFEFF/, '')
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/.exec(source)
   if (m === null) return { data: {}, body: source }
   const data: Record<string, FrontValue> = {}
@@ -74,6 +152,6 @@ export function parseFrontmatter(text: string): ParsedRuleFile {
  */
 export function globList(value: FrontValue | undefined): string[] {
   if (value === undefined || typeof value === 'boolean') return []
-  const items = Array.isArray(value) ? value : value.split(',')
-  return items.map(s => s.trim()).filter(s => s.length > 0)
+  const items = Array.isArray(value) ? value : splitTopLevel(value)
+  return items.map(unquote).filter(s => s.length > 0)
 }

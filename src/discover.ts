@@ -70,8 +70,12 @@ const toPosix = (p: string): string => p.split(sep).join('/')
 
 /** Prefix globs of a rule that lives in a nested `.cursor/rules` directory with that directory's project path. */
 const scopeGlob = (glob: string, scopeDir: string): string => {
-  if (scopeDir === '' || glob.startsWith('/')) return glob.replace(/^\//, '')
-  return `${scopeDir}/${glob.includes('/') ? glob : `**/${glob}`}`
+  const negated = glob.startsWith('!')
+  const raw = (negated ? glob.slice(1) : glob).trim()
+  const prefix = negated ? '!' : ''
+  if (scopeDir === '' || raw.startsWith('/')) return `${prefix}${raw.replace(/^\//, '')}`
+  const clean = raw.replace(/^\.\//, '')
+  return `${prefix}${scopeDir}/${clean.includes('/') ? clean : `**/${clean}`}`
 }
 
 interface Collected { rules: Rule[]; add(rule: Omit<Rule, 'digest'>): void }
@@ -133,7 +137,7 @@ export function discoverRules(root: string, options: DiscoverOptions): Rule[] {
       const { data, body } = parseFrontmatter(text)
       const globs = globList(data.applyTo)
       const description = typeof data.description === 'string' ? data.description : ''
-      const always = globs.some(g => g === '**' || g === '**/*' || g === '*')
+      const always = globs.some(g => g === '**' || g === '**/*' || g === '*') && !globs.some(g => g.startsWith('!'))
       const mode: RuleMode = always ? 'always' : globs.length > 0 ? 'glob' : description !== '' ? 'requested' : 'manual'
       c.add({ name: rel(file), source: 'copilot', mode, globs: always ? [] : globs, description, body })
     }
@@ -225,7 +229,7 @@ function findCursorRuleDirs(root: string): string[] {
       // Unreadable folders are skipped.
       return
     }
-    for (const e of entries) {
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)) walk(join(dir, e.name), depth + 1)
     }
   }

@@ -23,7 +23,7 @@ git clone https://github.com/acus9345/dsh-load-agent-rules
 cd dsh-load-agent-rules
 npm install
 npm pack
-dsh plugin --profile web add ./dsh-load-agent-rules-0.2.0.tgz
+dsh plugin --profile web add ./dsh-load-agent-rules-0.2.3.tgz
 ```
 
 ## 会读哪些文件
