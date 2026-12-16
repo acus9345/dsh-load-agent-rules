@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discoverRules, RULE_SOURCES } from '../src/discover.ts'
 import { parseFrontmatter, globList } from '../src/frontmatter.ts'
-import { renderBaseline } from '../src/render.ts'
+import { renderAttached, renderBaseline } from '../src/render.ts'
 
 const project = (files: Record<string, string>): string => {
   const dir = mkdtempSync(join(tmpdir(), 'rules-'))
@@ -99,4 +99,20 @@ test('baseline rendering respects the byte budget and lists the rest', () => {
   assert.deepEqual(out.overflow, ['.cursor/rules/b.mdc'])
   assert.match(out.text, /\.cursor\/rules\/c\.mdc \(applies to \*\.go\): Go style/)
   assert.match(out.text, /project_rule/)
+})
+
+test('rendering omits reader tool instructions when toolName is empty', () => {
+  const root = project({
+    '.cursor/rules/a.mdc': '---\nalwaysApply: true\n---\n' + 'a'.repeat(5000),
+    '.cursor/rules/b.mdc': '---\nglobs: "*.ts"\ndescription: TS style\n---\nUse strict types.',
+  })
+  const rules = discoverRules(root, opts)
+  const baseline = renderBaseline(rules, 1000, '')
+  assert.doesNotMatch(baseline.text, /``/)
+  assert.doesNotMatch(baseline.text, /tool when it is relevant/)
+  assert.match(baseline.text, /\.cursor\/rules\/b\.mdc/)
+
+  const attached = renderAttached(rules, 'src/app.ts', 100, '')
+  assert.doesNotMatch(attached.text, /``/)
+  assert.match(attached.text, /Also applies \(too long to inline\)/)
 })

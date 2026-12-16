@@ -53,7 +53,7 @@ export function renderBaseline(rules: readonly Rule[], maxBytes: number, toolNam
     if (lines.length > 0) lines.push('')
     lines.push(
       'More project rules are available. File-scoped rules are added automatically the first time you read or edit a matching file.',
-      `Read any of them with the \`${toolName}\` tool when it is relevant to your task:`,
+      ...(toolName !== '' ? [`Read any of them with the \`${toolName}\` tool when it is relevant to your task:`] : []),
       ...catalog,
     )
   }
@@ -83,7 +83,9 @@ export function renderAttached(rules: readonly Rule[], path: string, maxBytes: n
     parts.push(b)
     included.push(rule.name)
   }
-  const lines = [`Project rules that apply to ${path}:`, '', ...parts]
-  if (overflow.length > 0) lines.push('', `Also applies (read with \`${toolName}\`): ${overflow.join(', ')}`)
+  const lines = [`Project rules that apply to ${path}:`, ...parts.length > 0 ? ['', ...parts] : []]
+  if (overflow.length > 0) {
+    lines.push('', toolName !== '' ? `Also applies (read with \`${toolName}\`): ${overflow.join(', ')}` : `Also applies (too long to inline): ${overflow.join(', ')}`)
+  }
   return { text: lines.join('\n'), included: [...included, ...overflow], overflow }
 }
