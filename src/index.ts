@@ -153,7 +153,7 @@ export function apply(ctx: Context, config: Config): void {
     if (raw === undefined) return decision
     const root = rootOf(exec.agent)
     const rel = relative(root, isAbsolute(raw) ? raw : resolve(root, raw)).split(sep).join('/')
-    if (rel.startsWith('../')) return decision
+    if (rel.startsWith('../') || isAbsolute(rel)) return decision
     let rules: Rule[]
     try {
       rules = rulesFor(root)
@@ -197,7 +197,8 @@ export function apply(ctx: Context, config: Config): void {
       async execute(args, exec) {
         const rules = rulesFor(rootOf(exec.agent))
         const wanted = args.name.trim().replace(/^\.\//, '')
-        const rule = rules.find(r => r.name === wanted) ?? rules.find(r => r.name.endsWith(`/${wanted}`) || r.name.replace(/\.(mdc|md)$/, '').endsWith(wanted))
+        const stem = (r: Rule): string => r.name.replace(/\.(mdc|md)$/, '')
+        const rule = rules.find(r => r.name === wanted) ?? rules.find(r => r.name.endsWith(`/${wanted}`) || stem(r).endsWith(`/${wanted}`)) ?? rules.find(r => stem(r).endsWith(wanted))
         if (rule === undefined) {
           const names = rules.map(r => r.name)
           return { name: wanted, found: false, text: names.length === 0 ? 'This project has no rule files.' : `No rule named "${wanted}". Available rules:\n${names.map(n => `- ${n}`).join('\n')}` }

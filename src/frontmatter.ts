@@ -2,8 +2,8 @@
  * Minimal YAML front matter parser for rule files.
  *
  * Supports the subset rule files use: `key: value` scalars (quoted or bare),
- * booleans, inline lists (`[a, b]`), and block lists (`- a`). Anything else
- * is kept as a raw string.
+ * booleans, inline lists (`[a, b]`), block lists (`- a`), and block text
+ * (`>` and `|`). Anything else is kept as a raw string.
  */
 
 /** Parsed front matter values. */
@@ -15,18 +15,43 @@ export interface ParsedRuleFile {
   body: string
 }
 
+/** One whole quoted string; `"a", "b"` is two. */
+const QUOTED = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$/
+
 const unquote = (v: string): string => {
   const t = v.trim()
-  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) return t.slice(1, -1)
-  return t
+  return QUOTED.test(t) ? t.slice(1, -1) : t
+}
+
+/** Split at commas that are not inside quotes or `{a,b}` braces. */
+function splitList(text: string): string[] {
+  const out: string[] = []
+  let item = ''
+  let quote = ''
+  let depth = 0
+  for (const ch of text) {
+    if (quote !== '') {
+      if (ch === quote) quote = ''
+    } else if ((ch === '"' || ch === "'") && item.trim() === '') quote = ch
+    else if (ch === '{') depth += 1
+    else if (ch === '}') depth -= 1
+    else if (ch === ',' && depth <= 0) {
+      out.push(item)
+      item = ''
+      continue
+    }
+    item += ch
+  }
+  return [...out, item].map(unquote).filter(s => s.length > 0)
 }
 
 const scalar = (raw: string): FrontValue => {
-  const v = raw.trim()
+  // A comment may follow a boolean, a quoted string or a list; elsewhere ` #` can be part of the text.
+  const v = raw.trim().replace(/^(true|false|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[.*\])\s+#.*$/, '$1')
   if (v === 'true') return true
   if (v === 'false') return false
   if (v.startsWith('[') && v.endsWith(']')) {
-    return v.slice(1, -1).split(',').map(unquote).filter(s => s.length > 0)
+    return splitList(v.slice(1, -1))
   }
   return unquote(v)
 }
@@ -42,7 +67,13 @@ export function parseFrontmatter(text: string): ParsedRuleFile {
   if (m === null) return { data: {}, body: source }
   const data: Record<string, FrontValue> = {}
   let listKey: string | undefined
+  let textKey: string | undefined
   for (const line of m[1]!.split(/\r?\n/)) {
+    if (textKey !== undefined && /^\s/.test(line)) {
+      data[textKey] = `${data[textKey] as string} ${line.trim()}`.trim()
+      continue
+    }
+    textKey = undefined
     if (/^\s*#/.test(line) || line.trim() === '') continue
     const item = /^\s*-\s+(.*)$/.exec(line)
     if (item !== null && listKey !== undefined) {
@@ -59,6 +90,10 @@ export function parseFrontmatter(text: string): ParsedRuleFile {
     if (value.trim() === '') {
       listKey = key
       data[key] = []
+    } else if (/^[>|][+-]?\s*$/.test(value)) {
+      listKey = undefined
+      textKey = key
+      data[key] = ''
     } else {
       listKey = undefined
       data[key] = scalar(value)
@@ -74,6 +109,5 @@ export function parseFrontmatter(text: string): ParsedRuleFile {
  */
 export function globList(value: FrontValue | undefined): string[] {
   if (value === undefined || typeof value === 'boolean') return []
-  const items = Array.isArray(value) ? value : value.split(',')
-  return items.map(s => s.trim()).filter(s => s.length > 0)
+  return Array.isArray(value) ? value.map(s => s.trim()).filter(s => s.length > 0) : splitList(value)
 }

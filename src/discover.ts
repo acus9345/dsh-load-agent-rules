@@ -69,7 +69,8 @@ function listFiles(dir: string, exts: readonly string[], depth = 0): string[] {
 const toPosix = (p: string): string => p.split(sep).join('/')
 
 /** Prefix globs of a rule that lives in a nested `.cursor/rules` directory with that directory's project path. */
-const scopeGlob = (glob: string, scopeDir: string): string => {
+const scopeGlob = (raw: string, scopeDir: string): string => {
+  const glob = raw.replace(/^\.\//, '')
   if (scopeDir === '' || glob.startsWith('/')) return glob.replace(/^\//, '')
   return `${scopeDir}/${glob.includes('/') ? glob : `**/${glob}`}`
 }

@@ -5,7 +5,7 @@ import { pluginEntry, runDsh } from './helpers/dsh.ts'
 const plugin = { id: 'load-agent-rules', entry: pluginEntry }
 const files = {
   '.cursor/rules/style.mdc': '---\nalwaysApply: true\n---\nALWAYS-RULE: use tabs for indentation.',
-  '.cursor/rules/react.mdc': '---\nglobs: "*.tsx"\ndescription: React conventions\n---\nGLOB-RULE: use function components.',
+  '.cursor/rules/react.mdc': '---\nglobs: "*.{jsx,tsx}"\ndescription: React conventions\n---\nGLOB-RULE: use function components.',
   '.github/instructions/db.instructions.md': '---\ndescription: Database migration conventions\n---\nREQUESTED-RULE: never edit old migrations.',
   'src/App.tsx': 'export const App = () => null\n',
   'src/util.ts': 'export const x = 1\n',
@@ -29,7 +29,7 @@ test('always rules up front, glob rules on touch, requested rules via the tool',
   assert.ok(main[0]!.tools!.some(t => t.name === 'project_rule'))
   // Baseline: always rule in full, others listed, before the first request.
   assert.match(req(0), /ALWAYS-RULE/)
-  assert.match(req(0), /react\.mdc \(applies to \*\.tsx\): React conventions/)
+  assert.match(req(0), /react\.mdc \(applies to \*\.\{jsx,tsx\}\): React conventions/)
   assert.doesNotMatch(req(0), /GLOB-RULE/)
   // Reading a .ts file does not attach the .tsx rule; reading App.tsx does, once.
   assert.doesNotMatch(req(1), /GLOB-RULE/)
